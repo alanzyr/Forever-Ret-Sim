@@ -648,6 +648,7 @@ const FIELDS = [
   {g:'char',k:'spellCrit',l:'Base spell crit % (no gear)',d:4.67,s:0.1},
   {g:'char',k:'spellHit',l:'Extra spell hit %',d:0,s:0.1},
   {g:'char',k:'mana',l:'Base mana (no gear)',d:2282},
+  {g:'char',k:'health',l:'Base health (no gear)',d:2601},
   {g:'char',k:'mp5',l:'Extra mp5',d:0},
   {g:'wpn',k:'wMin',l:'Weapon damage min',d:153},
   {g:'wpn',k:'wMax',l:'Weapon damage max',d:256},
@@ -782,7 +783,7 @@ const FIELDS = [
   {g:'as',k:'wfChance',l:'Windfury Totem chance (%)',d:20,src:'classic'},
   {g:'as',k:'wfAP',l:'Windfury Totem bonus AP',d:220,src:'calibrated'},
   {g:'as',k:'uwDur',l:'Unsealed Wrath copies (s)',d:15,src:'tooltip'},
-  {g:'as',k:'totgDmg',l:'Touch of the Grave damage',d:150,src:'guess'},
+  {g:'as',k:'totgPct',l:'Touch of the Grave damage (% of max health)',d:4,src:'tooltip'},
   {g:'as',k:'jowMana',l:'JoW mana per proc (50%)',d:59,src:'tooltip'},
 ];
 
@@ -992,7 +993,7 @@ function simulate(c, mode, seed, wantLog){
   let seal = c.opener ? 'crusader' : mode.P, sealExp = 28.5;
   let store = {type:null, n:0, exp:0}, releasedSinceSwap = false;
   let vSt = 0, vExp = -1, jotcExp = c.jotcExt ? Infinity : -1, consUntil = -1, cdTide = 0;
-  let nextSwing = 0.5, gcd = 0, cdJ = 0, cdHS = 0, cdExo = 0, cdHoW = 0, cdCons = 0, cdShock = 0, cdPot = 0, cdRune = 0, cdTotg = 0, cdChili = 0, formStacks = 0, formUntil = -1, nowT = 0, curT = 0;
+  let nextSwing = 0.5, gcd = 0, cdJ = 0, cdHS = 0, cdExo = 0, cdHoW = 0, cdCons = 0, cdShock = 0, cdPot = 0, cdRune = 0, cdTotg = 0, wfCd = -1, cdChili = 0, formStacks = 0, formUntil = -1, nowT = 0, curT = 0;
   const consTicks = []; let nextMana = 2;
   const execAt = T * (1 - c.executePct / 100);
   let echoes = 0, swings = 0, blocked = 0, manaUsed = 0; const blk = {};
@@ -1023,12 +1024,18 @@ function simulate(c, mode, seed, wantLog){
   const holy = t => veng(t) * c.twoH * (c.coe ? 1.1 : 1) * (t < consUntil ? 1 + c.consecratedGround / 100 : 1);
   const wpn = () => c.wMin + R() * (c.wMax - c.wMin) + (c.ap + (nowT < formUntil ? c.formAP : 0) + pAP(curT)) / 14 * c.wSpeed;
   const rnd = (a, b) => a + R() * (b - a);
+  const TOTG_ON = {'Autoattack':1, 'Holy Strike':1, 'Seal of Command':1, 'Judgement of Command':1, 'Judgement of Righteousness':1, 'Hammer of Wrath':1, 'Exorcism':1, 'Holy Shock':1};
   function rec(src, dmg, res){
     const s = S[src] || (S[src] = {dmg:0, n:0, crit:0, miss:0});
     s.n++; s.dmg += dmg; total += dmg;
     if (ev) ev.push([evT, src, dmg, res]);
     if (res === 'crit') s.crit++;
     if (res === 'miss' || res === 'dodge') s.miss++;
+    // Touch of the Grave: a landed attack or cast of your own that deals damage can cast it; procs, echoes and ticks cannot
+    if (c.race === 'undead' && dmg > 0 && TOTG_ON[src] && curT >= cdTotg && R() < 0.2){
+      cdTotg = curT + 15;
+      if (R() * 100 < c.spellMiss) rec('Touch of the Grave', 0, 'miss'); else rec('Touch of the Grave', c.totgPct / 100 * c.health, 'hit');
+    }
   }
   function rollWhite(){ const r = R()*100; let a = c.miss; if (r < a) return 'miss'; a += c.dodge; if (r < a) return 'dodge'; a += c.glance; if (r < a) return 'glance'; a += c.crit + (nowT < formUntil ? c.formCrit : 0) + pCrit(curT); if (r < a) return 'crit'; return 'hit'; }
   function rollMelee(dodgeable){ const r = R()*100; let a = c.miss; if (r < a) return 'miss'; if (dodgeable){ a += c.dodge; if (r < a) return 'dodge'; } a += c.crit + pCrit(curT); if (r < a) return 'crit'; return 'hit'; }
@@ -1060,6 +1067,7 @@ function simulate(c, mode, seed, wantLog){
         rec('Seal of Command' + tag, d, res);
         L(t, `  ↳ SoC${tag} proc ${Math.round(d)}${resTxt(res)}`);
         if (res === 'crit') onCrit(t);
+        if (!echo) wf(t);
         chili(t); if (!echo) itemProcs(t, 'soc');
       }
     } else if (type === 'fury'){
@@ -1100,7 +1108,6 @@ function simulate(c, mode, seed, wantLog){
       store.n = Math.min(3, store.n + 1); store.exp = t + c.uwDur;
     }
     if (c.jow && R() < 0.5) mana = Math.min(c.mana, mana + c.jowMana);
-    if (c.race === 'undead' && t >= cdTotg && R() < 0.2){ rec('Touch of the Grave', c.totgDmg, 'hit'); cdTotg = t + 15; }
   }
 
   function judge(t){
@@ -1164,7 +1171,8 @@ function simulate(c, mode, seed, wantLog){
     rec('Dragonbreath Chili', d, r); L(t, `  ↳ Dragonbreath Chili ${Math.round(d)}${r === 'crit' ? ' (crit)' : ''}`);
   }
   function wf(t){
-    if (!c.wfTotem || R() * 100 >= c.wfChance) return;
+    if (!c.wfTotem || t < wfCd || R() * 100 >= c.wfChance) return;
+    wfCd = t + 0.1;   // a second hit of the same swing gives no second Windfury attack
     const cr = R() * 100 < c.crit + pCrit(t);
     let d = (wpn() + c.wfAP / 14 * c.wSpeed + (c.arthas ? 8 : 0)) * c.twoH * armorAt(t) * veng(t);
     if (cr) d *= 2;
@@ -1272,7 +1280,8 @@ function simulate(c, mode, seed, wantLog){
   function wantSeal(t){
     if (!useUW) return mode.P;
     if (seal === mode.R) return releasedSinceSwap ? mode.P : mode.R;
-    if (seal === mode.P && store.type === mode.P && store.n >= mode.N && t < store.exp) return mode.R;
+    // the swap waits until Judgement stays on cooldown through the next swing and the global cooldown after it
+    if (seal === mode.P && store.type === mode.P && store.n >= mode.N && t < store.exp && (mode.R === 'soc' || cdJ >= nextSwing + c.gcd)) return mode.R;
     return mode.P;
   }
 
@@ -1493,7 +1502,7 @@ const progDone = (what, t0) => { const sec = (performance.now() - t0) / 1000; pr
 const progPaint = () => new Promise(r => setTimeout(r, 0));   // lets the browser draw the line before the work starts
 
 // Base stats per race for a level 60 paladin without gear (Classic values; Undead estimated from Forsaken racial modifiers).
-const RACE_BASE = {human:{str:105, int:70, crit:3.99, mana:2282}, dwarf:{str:107, int:69, crit:3.79, mana:2267}, undead:{str:104, int:68, crit:3.89, mana:2252}};
+const RACE_BASE = {human:{str:105, int:70, crit:3.99, mana:2282, health:2601}, dwarf:{str:107, int:69, crit:3.79, mana:2267, health:2646}, undead:{str:104, int:68, crit:3.89, mana:2252, health:2616}};
 // values that are not consumables, buffs or rotation choices: a change here moves the result without showing up as gear
 const WATCH = ['char', 'wpn', 'tgt', 'as'];
 const DEBUFF_KEYS = ['sunder', 'faerieFire', 'cor', 'jotcExt', 'jotcExtFervor', 'jow', 'jol', 'coe', 'arthas'];
@@ -1501,7 +1510,7 @@ const DEBUFF_KEYS = ['sunder', 'faerieFire', 'cor', 'jotcExt', 'jotcExtFervor', 
 const itemProf = it => { for (const l of it.ln || []){ const m = l.match(/^Requires (Alchemy|Blacksmithing|Enchanting|Engineering|Herbalism|Leatherworking|Mining|Skinning|Tailoring)\b/); if (m) return m[1]; } return ''; };
 const hasProf = p => { if (!p) return true; const a = document.getElementById('f6-prof1'), b = document.getElementById('f6-prof2'); return !a || !b || a.value === p.toLowerCase() || b.value === p.toLowerCase(); };
 // base stats come from the race and are not editable
-const BASE_KEYS = ['str', 'int', 'crit', 'spellCrit', 'mana'];
+const BASE_KEYS = ['str', 'int', 'crit', 'spellCrit', 'mana', 'health'];
 function changedFields(){
   const list = [];
   for (const f of FIELDS){
@@ -1666,14 +1675,14 @@ function sourceTip(name, c){
     'Judgement of Command': () => `${r(c.jocMin, c.jocMax)} Holy damage plus ${p(c.jocCoef)} of your spell damage, every ${c.judgeCd - c.impJudge} s for ${Math.round(c.judgeCost * c.bened)} mana. A melee attack: it can miss, be dodged and crit for double, and it rolls item procs twice.`,
     'Judgement of the Crusader': () => `The opener. It deals no damage: the boss takes +${c.jotc + (c.jotcExt ? (c.jotcExtFervor ? 33 : 0) : (c.jotcLibram || 0))} Holy damage from your spells and seals for ${c.jotcDur} s, and your white hits keep it up.`,
     'Holy Strike': () => `${c.hsPct}% weapon damage plus ${r(c.hsMin, c.hsMax)} and ${p(c.hsCoef)} of your spell damage, as Holy. Every ${c.hsCd} s for ${Math.round(c.hsCost * c.bened)} mana. A melee attack that also triggers your seal.`,
-    'Windfury Totem': () => `${c.wfChance}% chance on a hit for an extra white attack with +${c.wfAP} Attack Power. It cannot miss here and crits at your melee crit chance.`,
+    'Windfury Totem': () => `${c.wfChance}% chance on a white hit, Holy Strike, a Seal of Command hit and Judgement of Command for an extra white attack with +${c.wfAP} Attack Power. It cannot miss here and crits at your melee crit chance.`,
     'Consecration': () => `${c.consTotal} Holy damage over 8 s plus ${p(c.consCoef)} of your spell damage per tick, on up to 4 targets. Every ${c.consCd} s for ${Math.round(c.consCost * c.bened * c.conduit)} mana, cast when mana is above ${c.consMinPct}%. Each tick can miss or crit as a spell.`,
     'Hammer of Wrath': () => `${r(c.howMin, c.howMax)} Holy damage plus ${p(c.spellCoef)} of your spell damage, once the boss is below ${c.executePct}% health. Every ${c.howCd} s for ${Math.round(c.howCost * c.bened * c.conduit)} mana. A ranged attack: it crits for double.`,
     'Exorcism': () => `${r(c.exoMin, c.exoMax)} Holy damage plus ${p(c.spellCoef)} of your spell damage, against Undead and Demons only. Every ${c.exoCd} s for ${Math.round(c.exoCost * c.bened * c.conduit)} mana. A spell: it crits for 150%.`,
     'Holy Shock': () => `${r(c.shockMin, c.shockMax)} Holy damage plus ${p(c.spellCoef)} of your spell damage. Every ${c.shockCd} s for ${Math.round(c.shockCost * c.bened)} mana. A spell: it crits for 150%.`,
     'Dragonbreath Chili': () => `${c.chiliChance}% chance on a melee hit, at most once every ${c.chiliCd} s: ${c.chiliBase} Fire damage plus ${p(c.chiliCoef)} of your spell damage that is not Holy only.`,
     'Goblin Sapper Charge': () => `Thrown once as you reach the boss: ${c.sapperDmg} Fire damage. It can miss or crit as a spell.`,
-    'Touch of the Grave': () => `Undead racial: 20% chance on a white hit, at most once every 15 s, for ${c.totgDmg} Shadow damage.`,
+    'Touch of the Grave': () => `Undead racial: 20% chance on a white hit, Holy Strike, a Seal of Command hit, Judgement, Hammer of Wrath, Exorcism or Holy Shock that lands, at most once every 15 s, for ${c.totgPct}% of your max health (${Math.round(c.totgPct / 100 * c.health)}) as Shadow damage. It can miss as a spell.`,
     'Perfected Form': () => `Blade of Hanna: every 30th white hit strikes for 490 Physical damage and gives +20 to all stats for 20 s.`,
   };
   let txt = T[k] ? T[k]() : '';
@@ -2333,6 +2342,11 @@ function applyGear(v){
   v.exp += (g.exp || 0) / v.expRating;
   v.crit += crit + g.agi / v.agiPerCrit; v.spellCrit += crit;
   v.mana += g.int * v.manaPerInt + (g.mana || 0); v.mp5 += g.mp5;
+  { // max health, for Touch of the Grave: 15 for each point of Stamina past the first 20
+    const baseSta = 20 + (v.health - 1401) / 15;
+    const sta = (baseSta + (g.sta || 0) + (v.motw ? 12 : 0) + (v.bloodPact ? 54 : 0)) * (v.kings ? 1.1 : 1);
+    v.health += (sta - baseSta) * 15 + (v.flask === 'titans' ? 1200 : 0);
+  }
   const w = gear['Main Hand'];
   if (w && w.d){ v.wMin = w.d[0]; v.wMax = w.d[1]; v.wSpeed = w.d[2]; }
   const lb = gear['Libram']; v.judgeMult = lb && lb.id === 272435 ? 1.04 : 1; // Libram of Law
