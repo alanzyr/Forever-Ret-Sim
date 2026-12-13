@@ -685,7 +685,7 @@ const FIELDS = [
   {g:'buff',k:'jotcExt',l:'Judgement of the Crusader from another paladin (you skip the opener)',t:'chk',d:false,w:1},
 {g:'buff',k:'jotcExtFervor',l:'That paladin wears Libram of Fervor (their Judgement of the Crusader gives 33 more Holy damage)',t:'chk',d:false,w:1},
   {g:'buff',k:'jol',l:'Judgement of Light (healing, no damage effect)',t:'chk',d:false,w:1},
-  {g:'buff',k:'coe',l:'Curse of the Elements (+10% Fire damage: only Dragonbreath Chili)',t:'chk',d:false,w:1},
+  {g:'buff',k:'coe',l:'Curse of the Elements (+10% Holy, Fire, Nature, Frost, Shadow and Arcane damage)',t:'chk',d:false,w:1},
   {g:'buff',k:'arthas',l:'Gift of Arthas (+8 physical damage per swing)',t:'chk',d:false,w:1},
   {g:'buff',k:'jow',l:'Judgement of Wisdom on boss',t:'chk',d:true,w:1},
   {g:'cons',k:'flask',l:'Flask',t:'sel',d:'none',w:1,o:[['none','None'],['supreme','Flask of Supreme Power (+150 spell damage)'],['wisdom','Flask of Distilled Wisdom (+2000 mana)'],['titans','Flask of the Titans (+1200 health, no damage effect)'],['chromatic','Flask of Chromatic Resistance (no damage effect)'],['aggression','Flask of Natural Aggression (+2% crit, Hyjal raids only)'],['accuracy','Flask of Natural Accuracy (+2% hit, Hyjal raids only)'],['precision','Flask of Natural Precision (2% less dodged, Hyjal raids only)'],['swiftness','Flask of Natural Swiftness (+2% haste, Hyjal raids only)']]},
@@ -1020,7 +1020,7 @@ function simulate(c, mode, seed, wantLog){
     if (c.vengRank) aura('Vengeance', t, t + 30, vExp); vSt = Math.min(c.vengStacks, (t < vExp ? vSt : 0) + 1); vExp = t + 30; };
   const jotcVal = c.jotc + (c.jotcExt ? (c.jotcExtFervor ? 33 : 0) : (c.jotcLibram || 0));   // the Judgement carries the libram of whoever put it up
   const spNow = t => sp0 + (t < jotcExp ? jotcVal : 0) + (t < formUntil ? c.formSP : 0) + pSP(t);
-  const holy = t => veng(t) * c.twoH * (t < consUntil ? 1 + c.consecratedGround / 100 : 1);
+  const holy = t => veng(t) * c.twoH * (c.coe ? 1.1 : 1) * (t < consUntil ? 1 + c.consecratedGround / 100 : 1);
   const wpn = () => c.wMin + R() * (c.wMax - c.wMin) + (c.ap + (nowT < formUntil ? c.formAP : 0) + pAP(curT)) / 14 * c.wSpeed;
   const rnd = (a, b) => a + R() * (b - a);
   function rec(src, dmg, res){
@@ -1192,14 +1192,14 @@ function simulate(c, mode, seed, wantLog){
     }
     const r = p.nc ? (R() * 100 < c.spellMiss ? 'miss' : 'hit') : rollSpell();
     if (r === 'miss'){ rec(p.n, 0, 'miss'); return false; }
-    d *= (r === 'crit' ? 1.5 : 1) * (school === 'fire' && c.coe ? 1.1 : 1) * tg;
+    d *= (r === 'crit' ? 1.5 : 1) * (c.coe ? 1.1 : 1) * tg;
     rec(p.n, d, r); L(t, `  ↳ ${p.n} ${Math.round(d)}${resTxt(r)}`);
     if (r === 'crit') onCrit(t);
     return true;
   }
   function pTick(x, d, school, t, res){
     const p = x.p, tg = pTg(p);
-    rec(p.n, d * tg * (school === 'phys' || school === 'bleed' ? veng(t) : school === 'fire' && c.coe ? 1.1 : 1), res || 'hit');
+    rec(p.n, d * tg * (school === 'phys' || school === 'bleed' ? veng(t) : c.coe ? 1.1 : 1), res || 'hit');
   }
   function pFire(x, t, ev){
     const p = x.p;
@@ -1308,7 +1308,7 @@ function simulate(c, mode, seed, wantLog){
   }
 
   L(0, c.opener ? 'Pull with Seal of the Crusader active' : `Pull with ${SEAL[seal]} active`);
-  if (c.sapper){ const r = rollSpell(); if (r === 'miss') rec('Goblin Sapper Charge', 0, 'miss'); else rec('Goblin Sapper Charge', c.sapperDmg * (r === 'crit' ? 1.5 : 1), r); L(0, 'Goblin Sapper Charge'); }
+  if (c.sapper){ const r = rollSpell(); if (r === 'miss') rec('Goblin Sapper Charge', 0, 'miss'); else rec('Goblin Sapper Charge', c.sapperDmg * (r === 'crit' ? 1.5 : 1) * (c.coe ? 1.1 : 1), r); L(0, 'Goblin Sapper Charge'); }
   let t = 0;
   for (let guard = 0; guard < 200000; guard++){
     evT = t; curT = t;
