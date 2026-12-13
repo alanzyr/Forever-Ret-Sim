@@ -678,9 +678,9 @@ const FIELDS = [
   {g:'buff',k:'arthas',l:'Gift of Arthas (+8 physical damage per swing)',t:'chk',d:false,w:1},
   {g:'buff',k:'jow',l:'Judgement of Wisdom on boss',t:'chk',d:true,w:1},
   {g:'cons',k:'flask',l:'Flask',t:'sel',d:'none',w:1,o:[['none','None'],['supreme','Flask of Supreme Power (+150 spell damage)'],['wisdom','Flask of Distilled Wisdom (+2000 mana)'],['titans','Flask of the Titans (+1200 health, no damage effect)'],['chromatic','Flask of Chromatic Resistance (no damage effect)'],['aggression','Flask of Natural Aggression (+2% crit, Hyjal raids only)'],['accuracy','Flask of Natural Accuracy (+2% hit, Hyjal raids only)'],['precision','Flask of Natural Precision (2% less dodged, Hyjal raids only)'],['swiftness','Flask of Natural Swiftness (+2% haste, Hyjal raids only)']]},
-  {g:'cons',k:'elixStr',l:'Battle elixir',t:'sel',d:'none',w:1,o:[['none','None'],['grizzly','Elixir of the Grizzly (+25 Str, +2% crit)'],['strength','Elixir of Greater Strength (+25 Str)']]},
+  {g:'cons',k:'elixStr',l:'Strength elixir (one +2% crit elixir at a time)',t:'sel',d:'none',w:1,o:[['none','None'],['grizzly','Elixir of the Grizzly (+25 Str, +2% crit)'],['strength','Elixir of Greater Strength (+25 Str)']]},
   {g:'cons',k:'elixAgi',l:'Agility elixir',t:'sel',d:'none',w:1,o:[['none','None'],['mongoose','Elixir of the Mongoose (+25 Agi, +2% crit)'],['agility','Elixir of Greater Agility (+25 Agi)']]},
-  {g:'cons',k:'elixInt',l:'Intellect elixir',t:'sel',d:'none',w:1,o:[['none','None'],['owl','Elixir of the Owl (+25 Int, +2% crit)']]},
+  {g:'cons',k:'elixInt',l:'Intellect elixir',t:'sel',d:'none',w:1,o:[['none','None'],['owl','Elixir of the Owl (+25 Int, +2% crit; no Int under Arcane Intellect)']]},
   {g:'cons',k:'elixSpi',l:'Spirit elixir',t:'sel',d:'none',w:1,o:[['none','None'],['sages','Elixir of Sages (+25 Spirit, +2% crit)']]},
   {g:'cons',k:'blasted',l:'Blasted Lands buff',t:'sel',d:'none',w:1,o:[['none','None'],['roids','R.O.I.D.S. (+25 Str)'],['scorpok','Ground Scorpok Assay (+25 Agi)']]},
   {g:'cons',k:'elixAp',l:'Attack Power elixir',t:'sel',d:'none',w:1,o:[['none','None'],['juju','Juju Might (+40 AP)'],['firewater','Winterfall Firewater (+35 AP)']]},
@@ -2489,13 +2489,14 @@ function applyConsumables(v){
   else if (v.flask === 'accuracy'){ v.hit += 2; v.spellHit += 2; }
   else if (v.flask === 'precision') v.exp += 2;
   else if (v.flask === 'swiftness') v.haste = (v.haste || 0) + 2;
-  let agi = 0, int = 0, crit = false;
-  if (v.elixStr === 'grizzly'){ v.str += 25; crit = true; } else if (v.elixStr === 'strength') v.str += 25;
-  if (v.elixAgi === 'mongoose'){ agi += 25; crit = true; } else if (v.elixAgi === 'agility') agi += 25;
-  if (v.elixInt === 'owl'){ int += 25; crit = true; }
-  if (v.elixSpi === 'sages') crit = true;
+  let agi = 0, int = 0;
+  // the four elixirs with +2% crit are one group (wowsims Forever R-0054): only the first of them counts, stat and crit
+  const critElix = v.elixStr === 'grizzly' ? 'str' : v.elixAgi === 'mongoose' ? 'agi' : v.elixInt === 'owl' ? 'int' : v.elixSpi === 'sages' ? 'spi' : '';
+  if (critElix === 'str' || v.elixStr === 'strength') v.str += 25;
+  if (critElix === 'agi' || v.elixAgi === 'agility') agi += 25;
+  if (critElix === 'int' && !v.arcInt) int += 25;        // Arcane Intellect overwrites an elixir's Intellect
   if (v.blasted === 'roids') v.str += 25; else if (v.blasted === 'scorpok') agi += 25;
-  if (crit){ v.crit += 2; v.spellCrit += 2; }          // the +2% crit is one shared effect: several of these elixirs do not add up
+  if (critElix){ v.crit += 2; v.spellCrit += 2; }
   v.crit += agi / v.agiPerCrit; v.int += int; v.mana += int * v.manaPerInt;
   if (v.elixAp === 'juju') v.apGear += 40; else if (v.elixAp === 'firewater') v.apGear += 35;
   if (v.elixSp === 'arcane') v.sp += 35;
@@ -2618,11 +2619,14 @@ const CONS_ROWS = [['Flask', ['flask']], ['Potions', ['combatPot', 'potions', 'r
 const BUFF_KEYS = ['kings', 'might', 'bow', 'battleShout', 'lotp', 'wfTotem', 'soe', 'goa', 'motw', 'arcInt', 'moonkin'], PARTY_KEYS = ['manaSpring', 'manaTide', 'bloodPact'];
 const uiField = k => FIELDS.find(f => f.k === k), uiEl = k => document.getElementById('f6-' + k);
 const uiSplit = l => { const m = l.match(/^(.*?) \((.*)\)$/); return m ? [m[1], m[2]] : [l, '']; };
+const CRIT_ELIX = {elixStr: ['grizzly', 'strength'], elixAgi: ['mongoose', 'agility'], elixInt: ['owl', 'none'], elixSpi: ['sages', 'none']};
 const uiSet = (k, val) => {
   const el = uiEl(k); if (uiField(k).t === 'chk') el.checked = val; else el.value = val;
   // the other paladin's libram goes with the other paladin's Judgement
   if (k === 'jotcExtFervor' && val) uiEl('jotcExt').checked = true;
   if (k === 'jotcExt' && !val) uiEl('jotcExtFervor').checked = false;
+  // only one of the four elixirs with +2% crit can be on you: picking one moves the others to their plain alternative
+  if (CRIT_ELIX[k] && val === CRIT_ELIX[k][0]) for (const o in CRIT_ELIX) if (o !== k && uiEl(o).value === CRIT_ELIX[o][0]) uiEl(o).value = CRIT_ELIX[o][1];
   el.dispatchEvent(new Event('change'));
 };
 function uiSync(){
