@@ -14,7 +14,8 @@ const src = path.join(__dirname, 'ret-sim.html');
 // output folder: "public" by default (Vercel), or the one named on the command line, e.g. "node build.js docs" for GitHub Pages
 const outDir = path.join(__dirname, process.argv[2] || 'public'), out = path.join(outDir, 'index.html');
 let s = fs.readFileSync(src, 'utf8').replace(/\r\n/g, '\n');
-// presets: {name: {gear:{slot:itemId}, enchants:{slot:enchantName}, mode:rotationKey}}
+// presets: {name: {gear:{slot:itemId}, enchants:{slot:enchantName}, mode:rotationKey, settings:{field:value}}}
+// settings is optional: the consumables (or any other fields of the form) the preset sets along with the gear
 let presets = {};
 try { presets = JSON.parse(fs.readFileSync(path.join(__dirname, 'public_presets.json'), 'utf8')); } catch (e) { console.log('no public_presets.json, building without presets'); }
 // The removed button and tab leave the page once it has loaded. The hidden Assumptions fields stay, because the sim reads its game values from them.
@@ -36,14 +37,16 @@ const tail = `
   for (const n of names){
     const P = PRESETS[n], b = document.createElement('button'); b.type = 'button'; b.textContent = n; b.dataset.preset = n;
     const cnt = Object.keys(P.gear).length, en = Object.keys(P.enchants || {}).length;
-    b.dataset.tip = n + '|' + cnt + ' items' + (en ? ', ' + en + ' enchants' : '') + (typeof gsRotName === 'function' && gsRotName(P.mode) ? ' · rotation ' + gsRotName(P.mode) : '') + '. Click to equip.';
+    b.dataset.tip = n + '|' + cnt + ' items' + (en ? ', ' + en + ' enchants' : '') + (typeof gsRotName === 'function' && gsRotName(P.mode) ? ' · rotation ' + gsRotName(P.mode) : '') + (P.settings ? ' · sets the consumables too' : '') + '. Click to equip.';
     b.addEventListener('click', () => {
       gear = {}; ench = {};
       for (const k in P.gear){ const it = ITEMS.find(i => i.id === P.gear[k] && i.s === slotType(k)); if (it) gear[k] = it; }
       for (const k in P.enchants || {}){ const x = ENCHANTS.find(y => y.n === P.enchants[k] && y.s === slotType(k)); if (x) ench[k] = x; }
       const rot = typeof gsRotName === 'function' ? gsRotName(P.mode) : '';
-      if (rot){ document.getElementById('f6-mode').value = P.mode; save(); }
-      gearChanged(); gsMsg('Loaded ' + n + (rot ? ' with rotation ' + rot : '') + '.');
+      if (rot) document.getElementById('f6-mode').value = P.mode;
+      if (P.settings){ for (const k in P.settings) ieSet(k, P.settings[k]); if (typeof uiSync === 'function') uiSync(); }
+      if (rot || P.settings) save();
+      gearChanged(); gsMsg('Loaded ' + n + (rot ? ' with rotation ' + rot : '') + (P.settings ? ' and its consumables' : '') + '.');
     });
     box.appendChild(b);
   }
